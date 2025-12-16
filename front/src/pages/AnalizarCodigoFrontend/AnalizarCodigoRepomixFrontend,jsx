@@ -1,0 +1,1160 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Button,
+  Container,
+  TextField,
+  Typography,
+  Paper,
+  CircularProgress,
+  Alert,
+  Grid,
+  Chip,
+  Stack,
+  Card,
+  CardContent,
+  useTheme,
+  alpha,
+  LinearProgress,
+  Divider
+} from '@mui/material';
+import {
+  Web as WebIcon,
+  CloudDone as CloudDoneIcon,
+  Delete as DeleteIcon,
+  Upload as UploadIcon,
+  AccountTree as SchemaIcon,
+  DesignServices as DesignServicesIcon,
+  Security as SecurityIcon,
+  Build as BuildIcon,
+  Code as CodeIcon,
+  FolderOpen as FolderOpenIcon,
+  IntegrationInstructions as IntegrationInstructionsIcon,
+  Analytics as AnalyticsIcon,
+  Timeline as TimelineIcon,
+  BugReport as BugReportIcon,
+  LibraryBooks as LibraryBooksIcon,
+  Speed as SpeedIcon,
+  CheckCircle as CheckCircleIcon,
+  Palette as PaletteIcon,
+  TouchApp as TouchAppIcon,
+  Devices as DevicesIcon,
+  Accessibility as AccessibilityIcon,
+  Dashboard as DashboardIcon,
+  Language as LanguageIcon
+} from '@mui/icons-material';
+import axios from 'axios';
+import io from 'socket.io-client';
+
+// Importar componentes
+import AnalysisProgress from '../shared/AnalysisProgress';
+import ProjectStats from '../shared/ProjectStats';
+import ContentViewer from '../shared/ContentViewer';
+import TreeView from '../shared/TreeView';
+
+// Componente para mostrar resumen del análisis frontend
+const FrontendAnalysisSummary = ({ summary, timestamp }) => {
+  const theme = useTheme();
+
+  const metrics = [
+    {
+      label: 'Archivos Web',
+      value: summary?.files_analyzed || 0,
+      icon: <WebIcon />,
+      color: 'primary'
+    },
+    {
+      label: 'Líneas',
+      value: summary?.total_lines_analyzed?.toLocaleString() || '0',
+      icon: <TimelineIcon />,
+      color: 'secondary'
+    },
+    {
+      label: 'Componentes UI',
+      value: summary?.components_found || 0,
+      icon: <DashboardIcon />,
+      color: 'info'
+    },
+    {
+      label: 'Frameworks',
+      value: summary?.frameworks_detected || 0,
+      icon: <LibraryBooksIcon />,
+      color: 'success'
+    }
+  ];
+
+  return (
+    <Card
+      sx={{
+        mb: 4,
+        background: `linear-gradient(135deg, ${theme.palette.info.main} 0%, ${theme.palette.info.dark} 100%)`,
+        color: '#ffffff',
+        position: 'relative',
+        overflow: 'hidden',
+        '&::before': {
+          content: '""',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          background: `radial-gradient(circle at 80% 20%, ${alpha(theme.palette.secondary.main, 0.3)} 0%, transparent 50%)`,
+          pointerEvents: 'none'
+        }
+      }}
+    >
+      <CardContent sx={{ p: 4, position: 'relative', zIndex: 1 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
+          <Box
+            sx={{
+              bgcolor: alpha('#ffffff', 0.2),
+              borderRadius: '50%',
+              p: 2,
+              mr: 3,
+              backdropFilter: 'blur(10px)'
+            }}
+          >
+            <CheckCircleIcon sx={{ fontSize: 48, color: '#ffffff' }} />
+          </Box>
+          <Box sx={{ flexGrow: 1 }}>
+            <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
+              Análisis Frontend Completado
+            </Typography>
+            <Typography variant="h6" sx={{ opacity: 0.9, mb: 1 }}>
+              Código Frontend HTML/CSS/JS - {summary?.upload_method === 'zip_upload_frontend' ? 'Archivo ZIP' : 'Carpeta Directa'}
+            </Typography>
+            <Typography variant="body2" sx={{ opacity: 0.8 }}>
+              Análisis realizado: {new Date().toLocaleString()}
+            </Typography>
+          </Box>
+        </Box>
+
+        <Grid container spacing={3}>
+          {metrics.map((metric, index) => (
+            <Grid item xs={6} sm={3} key={index}>
+              <Card
+                sx={{
+                  bgcolor: alpha('#ffffff', 0.15),
+                  backdropFilter: 'blur(10px)',
+                  border: `1px solid ${alpha('#ffffff', 0.2)}`,
+                  transition: 'all 0.3s ease',
+                  '&:hover': {
+                    transform: 'translateY(-4px)',
+                    bgcolor: alpha('#ffffff', 0.25)
+                  }
+                }}
+              >
+                <CardContent sx={{ textAlign: 'center', p: 2 }}>
+                  <Box sx={{ 
+                    color: '#ffffff',
+                    mb: 1,
+                    '& svg': { fontSize: 28 }
+                  }}>
+                    {metric.icon}
+                  </Box>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', mb: 0.5 }}>
+                    {metric.value}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#ffffff', opacity: 0.8 }}>
+                    {metric.label}
+                  </Typography>
+                </CardContent>
+              </Card>
+            </Grid>
+          ))}
+        </Grid>
+
+        <Box sx={{ mt: 3, display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+          {summary?.analysis_type && (
+            <Chip
+              label={`Tipo: ${summary.analysis_type}`}
+              sx={{ bgcolor: alpha('#ffffff', 0.2), color: '#ffffff' }}
+              size="small"
+            />
+          )}
+          {summary?.includes_ux_analysis && (
+            <Chip
+              label="Análisis UX/UI"
+              sx={{ bgcolor: alpha('#ffffff', 0.2), color: '#ffffff' }}
+              size="small"
+            />
+          )}
+          {summary?.includes_def_analysis && (
+            <Chip
+              label="Análisis DEF"
+              sx={{ bgcolor: alpha('#ffffff', 0.2), color: '#ffffff' }}
+              size="small"
+            />
+          )}
+        </Box>
+      </CardContent>
+    </Card>
+  );
+};
+
+const AnalizarCodigoRepomixFrontend = () => {
+  const theme = useTheme();
+  const isDarkMode = theme.palette.mode === 'dark';
+  
+  // Estados principales
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [projectName, setProjectName] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [analysisDocument, setAnalysisDocument] = useState('');
+  const [analyzedFiles, setAnalyzedFiles] = useState([]);
+  const [directoryTree, setDirectoryTree] = useState(null);
+  const [projectStats, setProjectStats] = useState(null);
+  const [codeAnalysis, setCodeAnalysis] = useState(null);
+  const [summary, setSummary] = useState(null);
+  const [timestamp, setTimestamp] = useState('');
+  const [folderStructure, setFolderStructure] = useState(null);
+  const [viewMode, setViewMode] = useState(0);
+
+  // Estados simplificados para WebSocket y progreso
+  const [socket, setSocket] = useState(null);
+  const [isSocketConnected, setIsSocketConnected] = useState(false);
+  const [sessionId, setSessionId] = useState(null);
+  
+  // Estados de progreso simplificados
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [progressPercent, setProgressPercent] = useState(0);
+  const [progressTitle, setProgressTitle] = useState('');
+  const [progressSubtitle, setProgressSubtitle] = useState('');
+
+  // Estado para configuración LLM
+  const [llmConfig, setLlmConfig] = useState({
+    provider: 'azure_openai',
+    model: 'o1',
+    deployment_name: 'o1',
+    api_version: '2024-12-01-preview',
+    temperature: 1,
+    max_tokens: null,
+    status: 'not_tested'
+  });
+
+  // Extensiones permitidas para código frontend
+  const allowedExtensions = [
+    '.html', '.htm', '.css', '.scss', '.sass', '.less', '.js', '.jsx', 
+    '.ts', '.tsx', '.vue', '.svelte', '.json', '.xml', '.svg', '.md', 
+    '.txt', '.webmanifest', '.config.js', '.babel.js', '.webpack.js'
+  ];
+
+  // WebSocket setup
+  useEffect(() => {
+    const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://127.0.0.1:5000';
+    console.log('Conectando WebSocket Frontend a:', API_BASE_URL);
+    const newSocket = io(API_BASE_URL, {
+      transports: ['websocket', 'polling'],
+      timeout: 20000,
+      forceNew: true
+    });
+    
+    newSocket.on('connect', () => {
+      console.log('WebSocket Frontend CONECTADO exitosamente a:', API_BASE_URL);
+      console.log('Socket ID:', newSocket.id);
+      setIsSocketConnected(true);
+    });
+
+    newSocket.on('disconnect', (reason) => {
+      console.log('WebSocket Frontend DESCONECTADO. Razón:', reason);
+      setIsSocketConnected(false);
+    });
+
+    newSocket.on('connect_error', (error) => {
+      console.error('ERROR de conexión WebSocket Frontend:', error);
+      setIsSocketConnected(false);
+    });
+
+    newSocket.on('error', (error) => {
+      console.error('ERROR general WebSocket Frontend:', error);
+      setIsSocketConnected(false);
+    });
+
+    newSocket.onAny((eventName, ...args) => {
+      console.log('EVENTO WebSocket Frontend recibido:', eventName, 'Datos:', args);
+    });
+
+    newSocket.on('progress_update', (data) => {
+      console.log('===== EVENTO PROGRESS_UPDATE FRONTEND RECIBIDO =====');
+      console.log('Datos completos:', JSON.stringify(data, null, 2));
+      
+      if (data && typeof data === 'object') {
+        console.log('Estructura válida detectada');
+        
+        if (typeof data.progress === 'number') {
+          const newProgress = Math.min(100, Math.max(0, data.progress));
+          setProgressPercent(newProgress);
+          console.log('PROGRESO FRONTEND ACTUALIZADO:', newProgress, '%');
+        }
+        
+        if (data.title && typeof data.title === 'string') {
+          setProgressTitle(data.title);
+          console.log('TÍTULO FRONTEND ACTUALIZADO:', data.title);
+        }
+        
+        if (data.subtitle && typeof data.subtitle === 'string') {
+          setProgressSubtitle(data.subtitle);
+          console.log('SUBTÍTULO FRONTEND ACTUALIZADO:', data.subtitle);
+        }
+        
+        if (data.progress >= 100) {
+          console.log('ANÁLISIS FRONTEND COMPLETADO AL 100%');
+          setTimeout(() => {
+            setIsAnalyzing(false);
+            setProgressPercent(0);
+            setProgressTitle('');
+            setProgressSubtitle('');
+            console.log('Estados frontend resetados después de completion');
+          }, 3000);
+        }
+      } else {
+        console.warn('Estructura de datos inválida:', data);
+      }
+    });
+
+    setSocket(newSocket);
+    
+    return () => {
+      console.log('Desconectando WebSocket Frontend...');
+      newSocket.disconnect();
+    };
+  }, []);
+
+  // Función para verificar si un archivo es permitido
+  const isAllowedFile = (filename) => {
+    const ext = '.' + filename.split('.').pop().toLowerCase();
+    return allowedExtensions.includes(ext) || 
+           ['package.json', 'bower.json', 'gulpfile.js', 'gruntfile.js', 'webpack.config.js', 'vite.config.js', 'rollup.config.js'].includes(filename.toLowerCase());
+  };
+
+  // Función para construir estructura de carpetas
+  const buildFolderStructure = (files) => {
+    const structure = { 
+      name: projectName || 'Proyecto Frontend', 
+      type: 'folder', 
+      children: [], 
+      files: [] 
+    };
+    
+    files.forEach(file => {
+      const pathParts = file.webkitRelativePath.split('/');
+      let current = structure;
+      
+      for (let i = 0; i < pathParts.length - 1; i++) {
+        const folderName = pathParts[i];
+        let folder = current.children.find(child => child.name === folderName && child.type === 'folder');
+        
+        if (!folder) {
+          folder = { name: folderName, type: 'folder', children: [], files: [] };
+          current.children.push(folder);
+        }
+        current = folder;
+      }
+      
+      const fileName = pathParts[pathParts.length - 1];
+      if (isAllowedFile(fileName)) {
+        const fileObj = {
+          name: fileName,
+          type: 'file',
+          extension: '.' + fileName.split('.').pop().toLowerCase(),
+          path: file.webkitRelativePath,
+          file: file
+        };
+        current.children.push(fileObj);
+        current.files.push(fileObj);
+      }
+    });
+
+    return structure;
+  };
+
+  // Manejar selección de carpeta
+  const handleFolderSelect = (event) => {
+    const files = Array.from(event.target.files);
+    
+    if (files.length === 0) {
+      setError('No se seleccionaron archivos');
+      return;
+    }
+
+    const validFiles = files.filter(file => isAllowedFile(file.name));
+    
+    if (validFiles.length === 0) {
+      setError('No se encontraron archivos frontend válidos en la carpeta seleccionada');
+      return;
+    }
+
+    const structure = buildFolderStructure(validFiles);
+    
+    setSelectedFiles(validFiles);
+    setFolderStructure(structure);
+    setError(null);
+
+    if (!projectName && validFiles.length > 0) {
+      const firstPath = validFiles[0].webkitRelativePath;
+      const rootFolder = firstPath.split('/')[0];
+      setProjectName(rootFolder);
+    }
+  };
+
+  // Crear ZIP en el cliente
+  const createZipFromFiles = async (files) => {
+    const JSZip = (await import('jszip')).default;
+    const zip = new JSZip();
+
+    for (const file of files) {
+      const relativePath = file.webkitRelativePath || file.name;
+      zip.file(relativePath, file);
+    }
+
+    return await zip.generateAsync({ type: 'blob' });
+  };
+
+  // Handle submit
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    
+    if (selectedFiles.length === 0) {
+      setError('Por favor, selecciona una carpeta con código frontend');
+      return;
+    }
+
+    if (!projectName.trim()) {
+      setError('Por favor, ingresa un nombre para el proyecto');
+      return;
+    }
+
+    const newSessionId = `frontend-session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    console.log('INICIANDO ANÁLISIS FRONTEND');
+    console.log('Session ID generado:', newSessionId);
+    
+    setSessionId(newSessionId);
+    setLoading(true);
+    setIsAnalyzing(true);
+    setError(null);
+    
+    setProgressPercent(0);
+    setProgressTitle(`Iniciando análisis frontend de ${projectName}`);
+    setProgressSubtitle('Preparando archivos frontend...');
+
+    try {
+      console.log('Creando ZIP de archivos frontend...');
+      const zipBlob = await createZipFromFiles(selectedFiles);
+      console.log('ZIP frontend creado. Tamaño:', (zipBlob.size / 1024 / 1024).toFixed(2), 'MB');
+      
+      setProgressPercent(5);
+      setProgressSubtitle('Enviando al servidor...');
+      
+      const formData = new FormData();
+      formData.append('zip_file', zipBlob, `${projectName}.zip`);
+      formData.append('project_name', projectName.trim());
+      formData.append('llm_config', JSON.stringify(llmConfig));
+      formData.append('session_id', newSessionId);
+      
+      const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://127.0.0.1:5000';
+      
+      const response = await axios.post(`${API_BASE_URL}/api/analizarCodigoRepomixFrontend/zip`, formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        },
+        timeout: 6000000
+      });
+
+      console.log('RESPUESTA HTTP FRONTEND RECIBIDA');
+      
+      if (response.data.llm_info) {
+        setLlmConfig(prev => ({
+          ...prev,
+          ...response.data.llm_info,
+          status: 'connected'
+        }));
+      }
+      
+      setAnalysisDocument(response.data.analysis_document || '');
+      setAnalyzedFiles(response.data.analyzed_files || []);
+      setDirectoryTree(response.data.directory_tree || folderStructure);
+      setProjectStats(response.data.project_stats || null);
+      setCodeAnalysis(response.data.code_analysis || null);
+      setSummary(response.data.summary || null);
+      setTimestamp(response.data.timestamp || '');
+      
+    } catch (err) {
+      console.error('ERROR EN ANÁLISIS FRONTEND:', err);
+      setError(err.response?.data?.error || err.message || 'Ocurrió un error al analizar el código frontend');
+      
+      setIsAnalyzing(false);
+      setProgressPercent(0);
+      setProgressTitle('');
+      setProgressSubtitle('');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedFiles([]);
+    setFolderStructure(null);
+    setProjectName('');
+    setError(null);
+    setIsAnalyzing(false);
+    setProgressPercent(0);
+    setProgressTitle('');
+    setProgressSubtitle('');
+    setSessionId(null);
+  };
+
+  return (
+    <Box
+      sx={{
+        minHeight: '100vh',
+        background: isDarkMode 
+          ? `linear-gradient(135deg, ${theme.palette.background.default} 0%, ${alpha(theme.palette.info.main, 0.02)} 100%)`
+          : `linear-gradient(135deg, ${theme.palette.background.default} 0%, ${alpha(theme.palette.info.main, 0.01)} 100%)`,
+        py: 4
+      }}
+    >
+      <Container maxWidth="xl">
+        
+        {/* Header compacto frontend */}
+        <Card
+          sx={{
+            mb: 3,
+            background: `linear-gradient(135deg, ${theme.palette.info.main} 0%, ${theme.palette.info.dark} 100%)`,
+            color: '#ffffff',
+            borderRadius: '12px'
+          }}
+        >
+          <CardContent sx={{ p: 3 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                <Box
+                  sx={{
+                    bgcolor: alpha('#ffffff', 0.15),
+                    borderRadius: '12px',
+                    p: 2,
+                    mr: 3
+                  }}
+                >
+                  <WebIcon sx={{ fontSize: 32, color: '#ffffff' }} />
+                </Box>
+                <Box>
+                  <Typography variant="h5" sx={{ fontWeight: 700, mb: 0.5 }}>
+                    Análisis Integral de Código Frontend
+                  </Typography>
+                  <Typography variant="body2" sx={{ opacity: 0.9 }}>
+                    Historias de Usuario + UX/UI + Análisis Técnico + DEF Frontend
+                  </Typography>
+                </Box>
+              </Box>
+              
+              {/* Status badges compactos */}
+              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, alignItems: 'flex-end' }}>
+                <Chip
+                  label={`${llmConfig.model} ${llmConfig.status === 'connected' ? '✓' : ''}`}
+                  sx={{ 
+                    bgcolor: alpha('#ffffff', 0.15), 
+                    color: '#ffffff',
+                    fontSize: '0.75rem',
+                    height: 24
+                  }}
+                  size="small"
+                />
+                <Chip
+                  label={isSocketConnected ? 'WS: ✓' : 'WS: ✗'}
+                  sx={{ 
+                    bgcolor: alpha(isSocketConnected ? theme.palette.success.main : theme.palette.error.main, 0.3), 
+                    color: '#ffffff',
+                    fontSize: '0.75rem',
+                    height: 24
+                  }}
+                  size="small"
+                />
+              </Box>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {/* Componente de progreso frontend */}
+        <AnalysisProgress 
+          progress={progressPercent}
+          title={progressTitle}
+          subtitle={progressSubtitle}
+          isVisible={isAnalyzing || loading} 
+          isConnected={isSocketConnected}
+        />
+
+        {/* Formulario de entrada frontend */}
+        <Card
+          sx={{
+            mb: 4,
+            background: isDarkMode
+              ? alpha(theme.palette.background.paper, 0.8)
+              : alpha(theme.palette.background.paper, 0.9),
+            backdropFilter: 'blur(20px)',
+            border: `1px solid ${alpha(theme.palette.info.main, 0.1)}`,
+            borderRadius: '16px'
+          }}
+        >
+          <CardContent sx={{ p: 4 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
+              <DesignServicesIcon sx={{ mr: 2, color: 'info.main', fontSize: 32 }} />
+              <Typography variant="h5" sx={{ fontWeight: 600 }}>
+                Configuración del Análisis Frontend
+              </Typography>
+            </Box>
+            
+            <Box component="form" onSubmit={handleSubmit}>
+              <TextField
+                fullWidth
+                label="Nombre del proyecto frontend"
+                variant="outlined"
+                value={projectName}
+                onChange={(e) => setProjectName(e.target.value)}
+                placeholder="Mi Aplicación Web"
+                required
+                disabled={loading}
+                sx={{ 
+                  mb: 3,
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '12px',
+                    bgcolor: alpha(theme.palette.background.paper, 0.8),
+                    '&:hover': {
+                      bgcolor: alpha(theme.palette.background.paper, 0.9)
+                    }
+                  }
+                }}
+              />
+
+              <Card
+                sx={{
+                  border: `2px dashed ${alpha(theme.palette.info.main, 0.3)}`,
+                  borderRadius: '16px',
+                  p: 4,
+                  textAlign: 'center',
+                  transition: 'all 0.3s ease',
+                  background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.02)} 0%, ${alpha(theme.palette.secondary.main, 0.02)} 100%)`,
+                  '&:hover': {
+                    borderColor: theme.palette.info.main,
+                    background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(theme.palette.secondary.main, 0.05)} 100%)`,
+                    transform: 'translateY(-2px)'
+                  }
+                }}
+              >
+                <Box
+                  sx={{
+                    bgcolor: alpha(theme.palette.info.main, 0.1),
+                    borderRadius: '50%',
+                    width: 80,
+                    height: 80,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    mx: 'auto',
+                    mb: 3
+                  }}
+                >
+                  <WebIcon sx={{ fontSize: 40, color: 'info.main' }} />
+                </Box>
+                
+                <Typography variant="h5" sx={{ fontWeight: 600, mb: 2 }}>
+                  Seleccionar Carpeta Frontend
+                </Typography>
+                <Typography variant="body1" color="text.secondary" sx={{ mb: 3, maxWidth: 600, mx: 'auto' }}>
+                  Selecciona una carpeta que contenga código frontend: HTML, CSS, JavaScript, React, Vue, Angular, etc.
+                </Typography>
+                
+                <Button
+                  variant="contained"
+                  component="label"
+                  startIcon={<FolderOpenIcon />}
+                  size="large"
+                  disabled={loading}
+                  sx={{
+                    borderRadius: '12px',
+                    px: 4,
+                    py: 1.5,
+                    background: `linear-gradient(135deg, ${theme.palette.info.main} 0%, ${theme.palette.info.dark} 100%)`,
+                    boxShadow: `0 4px 12px ${alpha(theme.palette.info.main, 0.3)}`,
+                    '&:hover': {
+                      transform: 'translateY(-2px)',
+                      boxShadow: `0 6px 16px ${alpha(theme.palette.info.main, 0.4)}`
+                    }
+                  }}
+                >
+                  Explorar Carpeta Frontend
+                  <input
+                    type="file"
+                    hidden
+                    webkitdirectory=""
+                    directory=""
+                    multiple
+                    onChange={handleFolderSelect}
+                    disabled={loading}
+                  />
+                </Button>
+              </Card>
+
+              {/* Vista previa de archivos frontend */}
+              {folderStructure && (
+                <Card
+                  variant="outlined"
+                  sx={{ 
+                    mt: 3,
+                    borderRadius: '12px',
+                    border: `1px solid ${alpha(theme.palette.info.main, 0.2)}`,
+                    background: alpha(theme.palette.background.paper, 0.5)
+                  }}
+                >
+                  <CardContent>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                        <SchemaIcon sx={{ mr: 1, color: 'info.main' }} />
+                        <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                          Estructura Frontend
+                        </Typography>
+                        <Chip 
+                          label={`${selectedFiles.length} archivos`}
+                          size="small"
+                          color="info"
+                          sx={{ ml: 2 }}
+                        />
+                      </Box>
+                      <Button
+                        variant="outlined"
+                        startIcon={<DeleteIcon />}
+                        onClick={clearSelection}
+                        size="small"
+                        disabled={loading}
+                        sx={{ borderRadius: '8px' }}
+                      >
+                        Limpiar
+                      </Button>
+                    </Box>
+                    <Box sx={{ maxHeight: 300, overflow: 'auto' }}>
+                      <TreeView data={folderStructure} />
+                    </Box>
+                  </CardContent>
+                </Card>
+              )}
+
+              <Button
+                variant="contained"
+                color="info"
+                size="large"
+                type="submit"
+                disabled={loading || selectedFiles.length === 0}
+                startIcon={loading ? <CircularProgress size={20} color="inherit" /> : <SpeedIcon />}
+                fullWidth
+                sx={{
+                  mt: 4,
+                  py: 2,
+                  borderRadius: '12px',
+                  background: `linear-gradient(135deg, ${theme.palette.info.main} 0%, ${theme.palette.info.dark} 100%)`,
+                  boxShadow: `0 6px 16px ${alpha(theme.palette.info.main, 0.3)}`,
+                  fontSize: '1.1rem',
+                  fontWeight: 600,
+                  '&:hover': {
+                    transform: 'translateY(-2px)',
+                    boxShadow: `0 8px 20px ${alpha(theme.palette.info.main, 0.4)}`
+                  },
+                  '&:disabled': {
+                    background: alpha(theme.palette.info.main, 0.3)
+                  }
+                }}
+              >
+                {loading 
+                  ? 'Generando análisis frontend integral...' 
+                  : `Analizar Proyecto Frontend (${selectedFiles.length} archivos)`
+                }
+              </Button>
+            </Box>
+          </CardContent>
+        </Card>
+
+        {/* Mensaje de error frontend */}
+        {error && (
+          <Alert 
+            severity="error" 
+            sx={{ 
+              mb: 3,
+              borderRadius: '12px',
+              bgcolor: alpha(theme.palette.error.main, 0.1),
+              border: `1px solid ${alpha(theme.palette.error.main, 0.3)}`,
+              '& .MuiAlert-icon': {
+                color: 'error.main'
+              }
+            }}
+          >
+            {error}
+          </Alert>
+        )}
+
+        {/* Mensaje informativo frontend */}
+        {!selectedFiles.length && (
+          <Card
+            sx={{
+              mb: 4,
+              background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(theme.palette.info.main, 0.02)} 100%)`,
+              border: `1px solid ${alpha(theme.palette.info.main, 0.2)}`,
+              borderRadius: '16px'
+            }}
+          >
+            <CardContent sx={{ p: 4 }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
+                <DesignServicesIcon sx={{ mr: 2, color: 'info.main', fontSize: 32 }} />
+                <Typography variant="h5" sx={{ fontWeight: 600, color: 'info.main' }}>
+                  ¿Cómo funciona el análisis frontend integral?
+                </Typography>
+              </Box>
+
+              <Grid container spacing={3}>
+                <Grid item xs={12} md={6}>
+                  <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+                    Proceso de Análisis Frontend:
+                  </Typography>
+                  
+                  <Stack spacing={2}>
+                    <Box sx={{ display: 'flex', alignItems: 'start' }}>
+                      <Box
+                        sx={{
+                          bgcolor: 'info.main',
+                          color: '#ffffff',
+                          borderRadius: '50%',
+                          width: 24,
+                          height: 24,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          mr: 2,
+                          mt: 0.5,
+                          fontSize: '0.8rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        1
+                      </Box>
+                      <Typography variant="body2">
+                        Selecciona la carpeta raíz de tu proyecto web/frontend
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'start' }}>
+                      <Box
+                        sx={{
+                          bgcolor: 'secondary.main',
+                          color: '#ffffff',
+                          borderRadius: '50%',
+                          width: 24,
+                          height: 24,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          mr: 2,
+                          mt: 0.5,
+                          fontSize: '0.8rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        2
+                      </Box>
+                      <Typography variant="body2">
+                        El sistema detecta automáticamente frameworks y tecnologías
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'start' }}>
+                      <Box
+                        sx={{
+                          bgcolor: 'success.main',
+                          color: '#ffffff',
+                          borderRadius: '50%',
+                          width: 24,
+                          height: 24,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          mr: 2,
+                          mt: 0.5,
+                          fontSize: '0.8rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        3
+                      </Box>
+                      <Typography variant="body2">
+                        Análisis completo de HTML, CSS, JavaScript, componentes y frameworks
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'start' }}>
+                      <Box
+                        sx={{
+                          bgcolor: 'info.main',
+                          color: '#ffffff',
+                          borderRadius: '50%',
+                          width: 24,
+                          height: 24,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          mr: 2,
+                          mt: 0.5,
+                          fontSize: '0.8rem',
+                          fontWeight: 600
+                        }}
+                      >
+                        4
+                      </Box>
+                      <Typography variant="body2">
+                        Generación de documento integral con historias de usuario UX/UI
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
+
+                <Grid item xs={12} md={6}>
+                  <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+                    Documento Frontend Integral:
+                  </Typography>
+                  
+                  <Stack spacing={1.5}>
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <TouchAppIcon sx={{ mr: 2, color: 'info.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>Historias de Usuario UX/UI</strong> con flujos de interacción
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <PaletteIcon sx={{ mr: 2, color: 'secondary.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>Análisis de Diseño</strong> con componentes y patrones UI
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <DevicesIcon sx={{ mr: 2, color: 'success.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>Análisis Responsive</strong> y compatibilidad multi-dispositivo
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <AccessibilityIcon sx={{ mr: 2, color: 'warning.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>Análisis de Accesibilidad</strong> y usabilidad web
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <LanguageIcon sx={{ mr: 2, color: 'error.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>DEF Frontend</strong> con requerimientos de interfaz
+                      </Typography>
+                    </Box>
+
+                    <Box sx={{ display: 'flex', alignItems: 'center' }}>
+                      <TimelineIcon sx={{ mr: 2, color: 'info.main', fontSize: 20 }} />
+                      <Typography variant="body2">
+                        <strong>Progreso en tiempo real</strong> con WebSockets
+                      </Typography>
+                    </Box>
+                  </Stack>
+                </Grid>
+              </Grid>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Sección de resultados frontend */}
+        {loading ? (
+          <Card
+            sx={{
+              background: `linear-gradient(135deg, ${alpha(theme.palette.info.main, 0.05)} 0%, ${alpha(theme.palette.secondary.main, 0.05)} 100%)`,
+              border: `1px solid ${alpha(theme.palette.info.main, 0.2)}`,
+              borderRadius: '16px'
+            }}
+          >
+            <CardContent sx={{ p: 6, textAlign: 'center' }}>
+              <Box
+                sx={{
+                  bgcolor: alpha(theme.palette.info.main, 0.1),
+                  borderRadius: '50%',
+                  width: 100,
+                  height: 100,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  mx: 'auto',
+                  mb: 3
+                }}
+              >
+                <CircularProgress size={60} thickness={3} />
+              </Box>
+              
+              <Typography variant="h4" sx={{ fontWeight: 600, mb: 2 }}>
+                Analizando Código Frontend
+              </Typography>
+              <Typography variant="h6" color="text.secondary" sx={{ mb: 3 }}>
+                Generando historias de usuario UX/UI y análisis técnico frontend
+              </Typography>
+              
+              {sessionId && (
+                <Chip
+                  label={`Session: ${sessionId.slice(-8)}`}
+                  size="small"
+                  sx={{ mb: 2 }}
+                />
+              )}
+              
+              {!isSocketConnected && (
+                <Alert severity="warning" sx={{ mt: 2, borderRadius: '8px' }}>
+                  WebSocket desconectado - El progreso puede no actualizarse en tiempo real
+                </Alert>
+              )}
+            </CardContent>
+          </Card>
+        ) : (directoryTree || analysisDocument) && (
+          <Box>
+            {/* Resumen del análisis frontend */}
+            {summary && (
+              <FrontendAnalysisSummary summary={summary} timestamp={timestamp} />
+            )}
+
+            <Grid container spacing={4}>
+              {/* Panel izquierdo: Estadísticas y estructura frontend */}
+              <Grid item xs={12} lg={4}>
+                {directoryTree && (
+                  <Card
+                    sx={{
+                      mb: 3,
+                      borderRadius: '16px',
+                      background: isDarkMode
+                        ? alpha(theme.palette.background.paper, 0.8)
+                        : alpha(theme.palette.background.paper, 0.9),
+                      backdropFilter: 'blur(20px)',
+                      border: `1px solid ${alpha(theme.palette.info.main, 0.1)}`
+                    }}
+                  >
+                    <CardContent sx={{ p: 3 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
+                        <WebIcon sx={{ mr: 2, color: 'info.main', fontSize: 28 }} />
+                        <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                          Estructura Frontend
+                        </Typography>
+                      </Box>
+                      <TreeView data={directoryTree} />
+                    </CardContent>
+                  </Card>
+                )}
+                
+                {projectStats && (
+                  <ProjectStats 
+                    stats={projectStats} 
+                    codeAnalysis={codeAnalysis} 
+                    title="Estadísticas Frontend"
+                  />
+                )}
+              </Grid>
+              
+              {/* Panel derecho: Documento Integral Frontend */}
+              {analysisDocument && (
+                <Grid item xs={12} lg={8}>
+                  <Card
+                    sx={{
+                      borderRadius: '16px',
+                      background: isDarkMode
+                        ? alpha(theme.palette.background.paper, 0.8)
+                        : alpha(theme.palette.background.paper, 0.9),
+                      backdropFilter: 'blur(20px)',
+                      border: `1px solid ${alpha(theme.palette.info.main, 0.1)}`
+                    }}
+                  >
+                    <CardContent sx={{ p: 4 }}>
+                      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
+                        <Box
+                          sx={{
+                            bgcolor: alpha(theme.palette.info.main, 0.1),
+                            borderRadius: '12px',
+                            p: 2,
+                            mr: 3
+                          }}
+                        >
+                          <DesignServicesIcon sx={{ fontSize: 32, color: 'info.main' }} />
+                        </Box>
+                        <Box>
+                          <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
+                            Análisis Integral Frontend
+                          </Typography>
+                          <Typography variant="body1" color="text.secondary">
+                            UX/UI + Historias de Usuario + Análisis Técnico + DEF Frontend
+                          </Typography>
+                        </Box>
+                      </Box>
+
+                      <Stack direction="row" spacing={1.5} sx={{ mb: 4 }} flexWrap="wrap">
+                        <Chip 
+                          icon={<TouchAppIcon />} 
+                          label="Historias de Usuario UX" 
+                          sx={{
+                            bgcolor: alpha(theme.palette.info.main, 0.1),
+                            color: 'info.main',
+                            fontWeight: 600,
+                            '& .MuiChip-icon': { color: 'info.main' }
+                          }}
+                        />
+                        <Chip 
+                          icon={<PaletteIcon />} 
+                          label="Análisis UI/UX" 
+                          sx={{
+                            bgcolor: alpha(theme.palette.secondary.main, 0.1),
+                            color: 'secondary.main',
+                            fontWeight: 600,
+                            '& .MuiChip-icon': { color: 'secondary.main' }
+                          }}
+                        />
+                        <Chip 
+                          icon={<AccessibilityIcon />} 
+                          label="Análisis Accesibilidad" 
+                          sx={{
+                            bgcolor: alpha(theme.palette.success.main, 0.1),
+                            color: 'success.main',
+                            fontWeight: 600,
+                            '& .MuiChip-icon': { color: 'success.main' }
+                          }}
+                        />
+                        <Chip 
+                          icon={<LanguageIcon />} 
+                          label="DEF Frontend" 
+                          sx={{
+                            bgcolor: alpha(theme.palette.warning.main, 0.1),
+                            color: 'warning.main',
+                            fontWeight: 600,
+                            '& .MuiChip-icon': { color: 'warning.main' }
+                          }}
+                        />
+                      </Stack>
+
+                      <Divider sx={{ mb: 3, borderColor: alpha(theme.palette.info.main, 0.1) }} />
+
+                      <ContentViewer
+                        content={analysisDocument}
+                        title="Análisis Integral Frontend"
+                        filename={`analisis-frontend-${projectName || 'proyecto'}.md`}
+                        viewMode={viewMode}
+                        setViewMode={setViewMode}
+                      />
+                    </CardContent>
+                  </Card>
+                </Grid>
+              )}
+            </Grid>
+          </Box>
+        )}
+      </Container>
+    </Box>
+  );
+};
+
+export default AnalizarCodigoRepomixFrontend;
